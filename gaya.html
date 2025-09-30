@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>WebAR Simulasi Gaya dengan Resultan</title>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.150.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.150.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.150.0/examples/jsm/webxr/ARButton.js"></script>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: sans-serif; }
+    #ui { position: absolute; top: 10px; left: 10px; background: rgba(255,255,255,0.9); padding: 10px; border-radius: 8px; }
+    #info { position: absolute; bottom: 10px; left: 10px; background: rgba(0,0,0,0.7); color: #fff; padding: 10px; font-size: 14px; border-radius: 8px; }
+    label { display:block; margin-top: 5px; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <label>Massa (kg): <input type="number" id="massa" value="2" step="0.1"></label>
+    <label>Sudut Bidang (°): <input type="number" id="sudut" value="0" step="1"></label>
+    <label>Koefisien Gesek (μ): <input type="number" id="mu" value="0.2" step="0.05"></label>
+    <label>Tegangan Tali (N): <input type="number" id="tegangan" value="0" step="0.1"></label>
+    <label>Sudut Tali (°): <input type="number" id="sudutTali" value="0" step="1"></label>
+    <button id="toggle">Toggle Gaya</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div id="info"></div>
+  <script>
+    let scene = new THREE.Scene();
+    let camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.01, 20);
+    let renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.xr.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    document.body.appendChild(ARButton.createButton(renderer));
+
+    let controls = new THREE.OrbitControls(camera, renderer.domElement);
+    camera.position.set(0, 1.5, 3);
+
+    let geometry = new THREE.BoxGeometry(0.5,0.5,0.5);
+    let material = new THREE.MeshStandardMaterial({color:0x0077ff});
+    let cube = new THREE.Mesh(geometry, material);
+    scene.add(cube);
+
+    let light = new THREE.DirectionalLight(0xffffff,1);
+    light.position.set(2,2,5);
+    scene.add(light);
+
+    function createArrow(dir, color){
+      return new THREE.ArrowHelper(dir.clone().normalize(), new THREE.Vector3(0,0,0), 1, color, 0.1, 0.05);
+    }
+
+    let arrows = {
+      W: createArrow(new THREE.Vector3(0,-1,0), 0xff0000),
+      N: createArrow(new THREE.Vector3(0,1,0), 0x00ff00),
+      f: createArrow(new THREE.Vector3(1,0,0), 0xffff00),
+      T: createArrow(new THREE.Vector3(1,0,0), 0xff00ff),
+      R: createArrow(new THREE.Vector3(1,0,0), 0xffffff)
+    };
+    for(let k in arrows){ cube.add(arrows[k]); }
+
+    let showGaya = true;
+    document.getElementById("toggle").onclick = ()=>{
+      showGaya = !showGaya;
+      for(let k in arrows){ arrows[k].visible = showGaya; }
+    };
+
+    document.getElementById("reset").onclick = ()=>{
+      document.getElementById("massa").value=2;
+      document.getElementById("sudut").value=0;
+      document.getElementById("mu").value=0.2;
+      document.getElementById("tegangan").value=0;
+      document.getElementById("sudutTali").value=0;
+    };
+
+    function updateForces(){
+      let m = parseFloat(document.getElementById("massa").value);
+      let g = 9.8;
+      let sudut = parseFloat(document.getElementById("sudut").value)*Math.PI/180;
+      let mu = parseFloat(document.getElementById("mu").value);
+      let T = parseFloat(document.getElementById("tegangan").value);
+      let sudutTali = parseFloat(document.getElementById("sudutTali").value)*Math.PI/180;
+
+      let W = m*g;
+      let Wx = W*Math.sin(sudut);
+      let Wy = W*Math.cos(sudut);
+      let N = Wy;
+      let f = mu*N;
+
+      // arah gaya gesek melawan Wx
+      let dirGesek = new THREE.Vector3(-Math.cos(sudut),0,-Math.sin(sudut));
+      arrows.f.setDirection(dirGesek.normalize());
+      arrows.f.setLength(f/10);
+
+      // gaya berat ke bawah
+      arrows.W.setDirection(new THREE.Vector3(0,-1,0));
+      arrows.W.setLength(W/10);
+
+      // gaya normal ke atas
+      arrows.N.setDirection(new THREE.Vector3(0,1,0));
+      arrows.N.setLength(N/10);
+
+      // gaya tegangan tali
+      let dirTali = new THREE.Vector3(Math.cos(sudutTali),0,Math.sin(sudutTali));
+      arrows.T.setDirection(dirTali.normalize());
+      arrows.T.setLength(T/10);
+
+      // gaya resultan (vektor jumlah)
+      let vecW = new THREE.Vector3(0,-W,0);
+      let vecN = new THREE.Vector3(0,N,0);
+      let vecF = dirGesek.clone().normalize().multiplyScalar(f);
+      let vecT = dirTali.clone().normalize().multiplyScalar(T);
+      let vecR = new THREE.Vector3().add(vecW).add(vecN).add(vecF).add(vecT);
+      arrows.R.setDirection(vecR.clone().normalize());
+      arrows.R.setLength(vecR.length()/10);
+
+      document.getElementById("info").innerHTML =
+        `W = m·g = ${m}·${g} = ${W.toFixed(2)} N<br>`+
+        `N = ${N.toFixed(2)} N<br>`+
+        `f = μ·N = ${mu}·${N.toFixed(2)} = ${f.toFixed(2)} N<br>`+
+        `T = ${T.toFixed(2)} N<br>`+
+        `Resultan |R| = ${vecR.length().toFixed(2)} N`;
+    }
+
+    renderer.setAnimationLoop(()=>{
+      updateForces();
+      renderer.render(scene,camera);
+    });
+  </script>
+</body>
+</html>
